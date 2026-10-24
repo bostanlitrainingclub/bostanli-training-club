@@ -209,6 +209,7 @@ function computeTrainerEarnings(ptId, monthStr, sessions, customers, commissionR
 // ptId "" = nobody chosen yet (flagged in the report); ptId "gym" = the gym keeps it all.
 // A payment counts in the calendar month it was marked paid (paidDate).
 const PT_GYM = "gym";
+const PAY_METHODS = { cash: "Nakit", card: "EFT/POS" };
 const pkgTrainerName = (p, staff) =>
   !p || !p.ptId ? "" : p.ptId === PT_GYM ? "Salon" : ((staff || []).find((t) => t.id === p.ptId)?.name || "");
 function computeTrainerPayments(monthStr, customers) {
@@ -223,7 +224,7 @@ function computeTrainerPayments(monthStr, customers) {
     const count = Number(p.sessionCount) || 0;
     const used = Number(p.sessionsUsed) || 0;
     rows.push({
-      customer: c, pkg: p, paidOn, amount, ptId, pct, count, used,
+      customer: c, pkg: p, paidOn, amount, ptId, pct, count, used, method: p.paymentMethod || "",
       remaining: Math.max(0, count - used),
       share: ptId && ptId !== PT_GYM ? amount * (pct / 100) : 0,
     });
@@ -1065,7 +1066,7 @@ function CustomerModal({ initial, onClose, onSave, sessions, staff }) {
     setPackages((prev) => prev.map((p) => {
       if (p.id !== id) return p;
       const paid = !p.paid;
-      return { ...p, paid, paidDate: paid ? (p.paidDate || todayStr()) : null };
+      return { ...p, paid, paidDate: paid ? (p.paidDate || todayStr()) : null, paymentMethod: paid ? (p.paymentMethod || "") : null };
     }));
   }
 
@@ -1234,6 +1235,24 @@ function CustomerModal({ initial, onClose, onSave, sessions, staff }) {
                 Bu paket ödendi{p.paid && p.paidDate ? ` — ${p.paidDate}` : ""}
               </span>
             </label>
+            {p.paid && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12.5, color: "var(--muted)" }}>Ödeme şekli:</span>
+                {Object.entries(PAY_METHODS).map(([key, label]) => {
+                  const on = p.paymentMethod === key;
+                  return (
+                    <button
+                      key={key} type="button"
+                      onClick={() => updatePackage(p.id, "paymentMethod", key)}
+                      style={{ ...styles.typeChip, borderColor: on ? "var(--brand)" : "var(--border)", background: on ? "rgba(0,0,0,0.06)" : "transparent", fontWeight: on ? 700 : 500 }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+                {!p.paymentMethod && <span style={{ fontSize: 12, color: "#95651A" }}>seçilmedi</span>}
+              </div>
+            )}
           </div>
           );
         })}
@@ -2481,10 +2500,10 @@ function BookSessionModal({ date, initial, sessions, staff, customers, onClose, 
 function PaymentsTab({ customers, setCustomers, sessions, staff }) {
   const [viewingCustomerId, setViewingCustomerId] = useState(null);
 
-  function markPackagePaid(customerId, pkgId) {
+  function markPackagePaid(customerId, pkgId, method) {
     setCustomers((prev) => prev.map((c) => {
       if (c.id !== customerId) return c;
-      return { ...c, packages: (c.packages || []).map((p) => (p.id === pkgId ? { ...p, paid: true, paidDate: todayStr() } : p)) };
+      return { ...c, packages: (c.packages || []).map((p) => (p.id === pkgId ? { ...p, paid: true, paidDate: todayStr(), paymentMethod: method } : p)) };
     }));
   }
   function upsertCustomer(updated) {
@@ -2541,10 +2560,11 @@ function PaymentsTab({ customers, setCustomers, sessions, staff }) {
                     : "Planlanmış seans yok"}
                 </div>
               </div>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>Ödendi</span>
-                <input type="checkbox" checked={false} onChange={() => markPackagePaid(customer.id, pkg.id)} />
-              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Ödendi:</span>
+                <button style={styles.secondaryBtnSm} onClick={() => markPackagePaid(customer.id, pkg.id, "cash")}>Nakit</button>
+                <button style={styles.secondaryBtnSm} onClick={() => markPackagePaid(customer.id, pkg.id, "card")}>EFT/POS</button>
+              </div>
             </div>
             );
           })}
@@ -2670,6 +2690,8 @@ function PayoutStatementTab({ customers, staff }) {
   const totalCollected = rows.reduce((sum, r) => sum + r.amount, 0);
   const totalOwed = groups.reduce((sum, g) => sum + g.total, 0);
   const unassignedAmount = unassigned.reduce((sum, r) => sum + r.amount, 0);
+  const byMethod = { cash: 0, card: 0, none: 0 };
+  rows.forEach((r) => { byMethod[r.method === "cash" || r.method === "card" ? r.method : "none"] += r.amount; });
 
   const lineText = (r) => `${dShort(r.paidOn)} – ${r.customer.name} (${r.count} seans): ${fmtTL(r.amount)} × %${r.pct} = ${fmtTL(r.share)}`;
   function summaryText(g) {
@@ -2739,6 +2761,13 @@ function PayoutStatementTab({ customers, staff }) {
         <StatCard label="Salonda kalan" value={fmtTL(totalCollected - totalOwed - unassignedAmount)} icon={TrendingUp} tone="ok" />
       </div>
 
+      {rows.length > 0 && (
+        <div style={{ fontSize: 12.5, color: "var(--muted)", marginBottom: 14 }}>
+          Tahsilat şekli: <b>Nakit {fmtTL(byMethod.cash)}</b> · <b>EFT/POS {fmtTL(byMethod.card)}</b>
+          {byMethod.none > 0 ? ` · ödeme şekli girilmemiş ${fmtTL(byMethod.none)}` : ""}
+        </div>
+      )}
+
       {unassigned.length > 0 && (
         <div style={{ fontSize: 13, color: "#A6332B", background: "#FBE4E2", borderRadius: 8, padding: "10px 12px", marginBottom: 14 }}>
           <b>{unassigned.length} ödeme için antrenör seçilmemiş</b> ({fmtTL(unassignedAmount)}) — hakediş hesaplanmadı:
@@ -2779,7 +2808,7 @@ function PayoutStatementTab({ customers, staff }) {
               {g.rows.map((r) => (
                 <div key={r.customer.id + r.pkg.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderTop: "1px solid var(--border)", fontSize: 13 }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600 }}>{dShort(r.paidOn)} · {r.customer.name}</div>
+                    <div style={{ fontWeight: 600 }}>{dShort(r.paidOn)} · {r.customer.name}{PAY_METHODS[r.method] ? ` · ${PAY_METHODS[r.method]}` : ""}</div>
                     <div style={{ color: "var(--muted)", fontSize: 12.5 }}>
                       {SESSION_TYPES[r.pkg.type].label} · {r.count} seanslık paket · {r.used} kullanıldı · <b>{r.remaining} kalan</b>
                     </div>

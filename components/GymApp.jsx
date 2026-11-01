@@ -1232,9 +1232,21 @@ function CustomerModal({ initial, onClose, onSave, sessions, staff }) {
             <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginTop: 4 }}>
               <input type="checkbox" checked={!!p.paid} onChange={() => togglePaid(p.id)} />
               <span style={{ fontSize: 13 }}>
-                Bu paket ödendi{p.paid && p.paidDate ? ` — ${p.paidDate}` : ""}
+                Bu paket ödendi
               </span>
             </label>
+            {p.paid && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12.5, color: "var(--muted)" }}>Ödeme tarihi:</span>
+                <input
+                  type="date"
+                  value={p.paidDate || ""}
+                  max={todayStr()}
+                  onChange={(e) => updatePackage(p.id, "paidDate", e.target.value || todayStr())}
+                  style={{ ...styles.input, width: "auto", padding: "6px 10px" }}
+                />
+              </div>
+            )}
             {p.paid && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 12.5, color: "var(--muted)" }}>Ödeme şekli:</span>

@@ -310,7 +310,7 @@ export default function GymApp({ myStaffId, myRole, myName }) {
   const [loadFailed, setLoadFailed] = useState(false);
   const role = myRole; // 'owner' | 'pt' — now comes from a real, verified login
   const currentPtId = myStaffId;
-  const [tab, setTab] = useState("dashboard");
+  const [tab, setTab] = useState("customers");
   const isMobile = useIsMobile();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
@@ -509,7 +509,6 @@ export default function GymApp({ myStaffId, myRole, myName }) {
 
   const dueLeads = role === "owner" ? leads.filter((l) => isLeadActive(l) && l.followUpDate && l.followUpDate <= todayStr()) : [];
   const tabs = [
-    { id: "dashboard", label: "Panel", icon: LayoutDashboard },
     { id: "customers", label: "Üyeler", icon: Users },
     ...(role === "owner" ? [{ id: "leads", label: "Potansiyel Üyeler", icon: PhoneCall, badge: dueLeads.length }] : []),
     { id: "schedule", label: "Program", icon: Calendar },
@@ -927,6 +926,10 @@ function CustomersTab({ customers, setCustomers, sessions, staff, role }) {
           </button>
         )
       } />
+
+      <div style={{ maxWidth: 260, marginBottom: 14 }}>
+        <StatCard label="Toplam üye" value={customers.length} icon={Users} />
+      </div>
 
       <div style={styles.searchBar}>
         <Search size={15} color="var(--muted)" />

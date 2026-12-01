@@ -225,6 +225,7 @@ function computeTrainerPayments(monthStr, customers) {
     const used = Number(p.sessionsUsed) || 0;
     rows.push({
       customer: c, pkg: p, paidOn, amount, ptId, pct, count, used, method: p.paymentMethod || "",
+      paidOut: !!p.ptPaidOut, paidOutDate: p.ptPaidOutDate || "",
       remaining: Math.max(0, count - used),
       share: ptId && ptId !== PT_GYM ? amount * (pct / 100) : 0,
     });
@@ -659,7 +660,7 @@ export default function GymApp({ myStaffId, myRole, myName }) {
           <PaymentsTab customers={customers} setCustomers={setCustomers} sessions={sessions} staff={staff} />
         )}
         {tab === "payouts" && role === "owner" && (
-          <PayoutStatementTab customers={customers} staff={staff} />
+          <PayoutStatementTab customers={customers} setCustomers={setCustomers} staff={staff} />
         )}
         {tab === "reports" && role === "owner" && (
           <FinancialReportsTab customers={customers} sessions={sessions} staff={staff} commissionRates={commissionRates} />
@@ -2683,7 +2684,7 @@ function FinancialReportsTab({ customers, sessions, staff, commissionRates }) {
    of their clients PAID in the calendar month (not of lessons taught).
    Paid at the start of the following month.
 ------------------------------------------------------------------- */
-function PayoutStatementTab({ customers, staff }) {
+function PayoutStatementTab({ customers, setCustomers, staff }) {
   const [month, setMonth] = useState(currentMonthStr());
   const [copiedId, setCopiedId] = useState(null);
   const rows = computeTrainerPayments(month, customers);
@@ -2695,23 +2696,32 @@ function PayoutStatementTab({ customers, staff }) {
   const groups = staff
     .map((t) => {
       const mine = rows.filter((r) => r.ptId === t.id);
-      return { trainer: t, rows: mine, total: mine.reduce((sum, r) => sum + r.share, 0), collected: mine.reduce((sum, r) => sum + r.amount, 0) };
+      return { trainer: t, rows: mine, total: mine.reduce((sum, r) => sum + r.share, 0), advance: mine.filter((r) => r.paidOut).reduce((sum, r) => sum + r.share, 0), collected: mine.reduce((sum, r) => sum + r.amount, 0) };
     })
     .filter((g) => g.rows.length > 0)
     .sort((a, b) => b.total - a.total);
   const totalCollected = rows.reduce((sum, r) => sum + r.amount, 0);
   const totalOwed = groups.reduce((sum, g) => sum + g.total, 0);
+  function setPaidOut(r, on, date) {
+    setCustomers((prev) => prev.map((c) => c.id !== r.customer.id ? c : {
+      ...c,
+      packages: (c.packages || []).map((p) => p.id !== r.pkg.id ? p : { ...p, ptPaidOut: on, ptPaidOutDate: on ? (date || p.ptPaidOutDate || todayStr()) : null }),
+    }));
+  }
+  const totalAdvance = groups.reduce((sum, g) => sum + g.advance, 0);
   const unassignedAmount = unassigned.reduce((sum, r) => sum + r.amount, 0);
   const byMethod = { cash: 0, card: 0, none: 0 };
   rows.forEach((r) => { byMethod[r.method === "cash" || r.method === "card" ? r.method : "none"] += r.amount; });
 
-  const lineText = (r) => `${dShort(r.paidOn)} – ${r.customer.name} (${r.count} seans): ${fmtTL(r.amount)} × %${r.pct} = ${fmtTL(r.share)}`;
+  const lineText = (r) => `${dShort(r.paidOn)} – ${r.customer.name} (${r.count} seans): ${fmtTL(r.amount)} × %${r.pct} = ${fmtTL(r.share)}${r.paidOut ? ` ✓ önceden ödendi${r.paidOutDate ? " (" + dShort(r.paidOutDate) + ")" : ""}` : ""}`;
   function summaryText(g) {
     const MAX = 30;
     let t = `Merhaba ${(g.trainer.name || "").split(" ")[0]}, ${monthLabel(month)} ayında müşterilerinden gelen ödemeler ve hakedişin:\n\n`;
     t += g.rows.slice(0, MAX).map(lineText).join("\n");
     if (g.rows.length > MAX) t += `\n…ve ${g.rows.length - MAX} ödeme daha (PDF ekte)`;
-    t += `\n\n*Toplam hakediş: ${fmtTL(g.total)}*\nÖdeme tarihi: ${payDayLabel}`;
+    t += `\n\n*Toplam hakediş: ${fmtTL(g.total)}*`;
+    if (g.advance > 0) t += `\nÖnceden ödenen: ${fmtTL(g.advance)}\n*Ay sonunda ödenecek: ${fmtTL(g.total - g.advance)}*`;
+    t += `\nÖdeme tarihi: ${payDayLabel}`;
     return t;
   }
   function sendWhatsApp(g) {
@@ -2728,10 +2738,11 @@ function PayoutStatementTab({ customers, staff }) {
     return `<section class="stmt"><h1>Bostanlı Training Club</h1>
       <h2>${esc(g.trainer.name)} — ${esc(monthLabel(month))} hakediş dökümü</h2>
       <table><thead><tr><th>Ödeme tarihi</th><th>Üye</th><th>Paket</th><th class="r">Ödenen</th><th class="r">Pay</th><th class="r">Hakediş</th></tr></thead><tbody>
-      ${g.rows.map((r) => `<tr><td>${esc(dShort(r.paidOn))}</td><td>${esc(r.customer.name)}</td><td>${esc(SESSION_TYPES[r.pkg.type].label)} · ${r.count} seans</td><td class="r">${esc(fmtTL(r.amount))}</td><td class="r">%${r.pct}</td><td class="r">${esc(fmtTL(r.share))}</td></tr>`).join("")}
+      ${g.rows.map((r) => `<tr><td>${esc(dShort(r.paidOn))}</td><td>${esc(r.customer.name)}</td><td>${esc(SESSION_TYPES[r.pkg.type].label)} · ${r.count} seans</td><td class="r">${esc(fmtTL(r.amount))}</td><td class="r">%${r.pct}</td><td class="r">${esc(fmtTL(r.share))}${r.paidOut ? `<br><small>önceden ödendi${r.paidOutDate ? " (" + esc(dShort(r.paidOutDate)) + ")" : ""}</small>` : ""}</td></tr>`).join("")}
       <tr class="sub"><td colspan="3">Toplam (${g.rows.length} ödeme)</td><td class="r">${esc(fmtTL(g.collected))}</td><td></td><td class="r">${esc(fmtTL(g.total))}</td></tr>
       </tbody></table>
-      <div class="total">Ödenecek toplam: ${esc(fmtTL(g.total))}</div>
+      ${g.advance > 0 ? `<div class="note" style="text-align:right">Toplam hakediş: ${esc(fmtTL(g.total))} · Önceden ödenen: −${esc(fmtTL(g.advance))}</div>` : ""}
+      <div class="total">Ay sonunda ödenecek: ${esc(fmtTL(g.total - g.advance))}</div>
       <p class="note">Ödeme tarihi: ${esc(payDayLabel)}. Hazırlanma tarihi: ${esc(new Date().toLocaleDateString("tr-TR"))}</p></section>`;
   }
   function printStatements(list) {
@@ -2773,6 +2784,12 @@ function PayoutStatementTab({ customers, staff }) {
         <StatCard label="Salonda kalan" value={fmtTL(totalCollected - totalOwed - unassignedAmount)} icon={TrendingUp} tone="ok" />
       </div>
 
+      {totalAdvance > 0 && (
+        <div style={{ fontSize: 13, color: "#2F6B4F", background: "#E3F0E8", borderRadius: 8, padding: "10px 12px", marginBottom: 14 }}>
+          Antrenörlere ay içinde <b>önceden ödenen: {fmtTL(totalAdvance)}</b>. Ay sonunda ödenecek kalan: <b>{fmtTL(totalOwed - totalAdvance)}</b>. (Yukarıdaki toplamlar değişmez.)
+        </div>
+      )}
+
       {rows.length > 0 && (
         <div style={{ fontSize: 12.5, color: "var(--muted)", marginBottom: 14 }}>
           Tahsilat şekli: <b>Nakit {fmtTL(byMethod.cash)}</b> · <b>EFT/POS {fmtTL(byMethod.card)}</b>
@@ -2800,7 +2817,10 @@ function PayoutStatementTab({ customers, staff }) {
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
                 <div style={{ fontWeight: 700, fontSize: 16 }}>{g.trainer.name}</div>
                 <Pill>{g.rows.length} ödeme</Pill>
-                <div style={{ marginLeft: "auto", fontWeight: 700, fontSize: 18 }}>{fmtTL(g.total)}</div>
+                <div style={{ marginLeft: "auto", textAlign: "right" }}>
+                  <div style={{ fontWeight: 700, fontSize: 18 }}>{fmtTL(g.total - g.advance)}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{g.advance > 0 ? "ay sonunda ödenecek" : "ödenecek"}</div>
+                </div>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
                 <button style={styles.secondaryBtnSm} onClick={() => printStatements([g])}><Printer size={14} /> Yazdır / PDF</button>
@@ -2824,9 +2844,23 @@ function PayoutStatementTab({ customers, staff }) {
                     <div style={{ color: "var(--muted)", fontSize: 12.5 }}>
                       {SESSION_TYPES[r.pkg.type].label} · {r.count} seanslık paket · {r.used} kullanıldı · <b>{r.remaining} kalan</b>
                     </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: r.paidOut ? "#2F6B4F" : "var(--text)" }}>
+                        <input type="checkbox" checked={r.paidOut} onChange={(e) => setPaidOut(r, e.target.checked)} />
+                        Antrenöre önceden ödendi
+                      </label>
+                      {r.paidOut && (
+                        <input
+                          type="date" value={r.paidOutDate || ""} max={todayStr()}
+                          onChange={(e) => setPaidOut(r, true, e.target.value || todayStr())}
+                          style={{ ...styles.input, width: "auto", padding: "4px 8px", fontSize: 12.5 }}
+                        />
+                      )}
+                    </div>
                   </div>
-                  <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    <div style={{ fontWeight: 700 }}>{fmtTL(r.share)}</div>
+                  <div style={{ textAlign: "right", whiteSpace: "nowrap", opacity: r.paidOut ? 0.6 : 1 }}>
+                    <div style={{ fontWeight: 700, textDecoration: r.paidOut ? "line-through" : "none" }}>{fmtTL(r.share)}</div>
+                    {r.paidOut && <div style={{ color: "#2F6B4F", fontSize: 12, fontWeight: 700 }}>ödendi ✓</div>}
                     <div style={{ color: "var(--muted)", fontSize: 12.5 }}>{fmtTL(r.amount)} × %{r.pct}</div>
                   </div>
                 </div>
@@ -2835,6 +2869,16 @@ function PayoutStatementTab({ customers, staff }) {
                 <span>Toplam hakediş ({fmtTL(g.collected)} tahsilattan)</span>
                 <span>{fmtTL(g.total)}</span>
               </div>
+              {g.advance > 0 && (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 13.5, color: "#2F6B4F" }}>
+                    <span>Önceden ödenen</span><span>− {fmtTL(g.advance)}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, paddingTop: 8, borderTop: "1px dashed var(--border)", fontWeight: 800, fontSize: 16 }}>
+                    <span>Ay sonunda ödenecek</span><span>{fmtTL(g.total - g.advance)}</span>
+                  </div>
+                </>
+              )}
             </div>
           );
         })}

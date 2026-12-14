@@ -896,6 +896,137 @@ function StatCard({ label, value, icon: Icon, tone, onClick, active }) {
 /* ---------------------------------------------------------------
    CUSTOMERS
 ------------------------------------------------------------------*/
+/* ------------------------------------------------------------------
+   MEMBER GROWTH — new members per week since the club started, plus the
+   weekly / monthly acquisition target. A member's "joined" date is the
+   earliest of: first package purchase date, or the day they were added.
+------------------------------------------------------------------- */
+const GROWTH_START = "2026-10-12";
+const WEEKLY_TARGET = 3;
+function memberJoinDate(c) {
+  const dates = (c.packages || []).map((p) => p.purchaseDate).filter(Boolean);
+  if (c.createdAt) dates.push(toDateStr(new Date(c.createdAt)));
+  return dates.length ? dates.sort()[0] : null;
+}
+function GrowthPanel({ customers }) {
+  const today = todayStr();
+  const joins = customers.map(memberJoinDate).filter((d) => d && d >= GROWTH_START);
+  const countBetween = (from, to) => joins.filter((d) => d >= from && d <= to).length; // inclusive
+
+  // weeks, Monday to Sunday, from the club's first week up to this week
+  const weeks = [];
+  for (let w = mondayOf(GROWTH_START); w <= mondayOf(today); w = addDays(w, 7)) weeks.push(w);
+  let running = 0;
+  const points = weeks.map((w) => {
+    const gained = countBetween(w, addDays(w, 6));
+    running += gained;
+    return { week: w, gained, total: running };
+  });
+
+  const thisWeek = points[points.length - 1];
+  const weekEnd = addDays(thisWeek.week, 6);
+  const daysLeftWeek = Math.round((new Date(weekEnd + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000) + 1; // incl. today
+  const weekDone = thisWeek.gained >= WEEKLY_TARGET;
+  const monthStr = today.slice(0, 7);
+  const dim = new Date(Number(monthStr.slice(0, 4)), Number(monthStr.slice(5, 7)), 0).getDate();
+  const monthTarget = Math.round(WEEKLY_TARGET * dim / 7);
+  const monthCount = countBetween(`${monthStr}-01`, `${monthStr}-${String(dim).padStart(2, "0")}`);
+  const daysLeftMonth = dim - Number(today.slice(8, 10)) + 1;
+  const monthDone = monthCount >= monthTarget;
+  const dLabel = (d) => new Date(d + "T00:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+  const past = points.slice(0, -1).slice(-8);
+
+  // chart geometry
+  const W = 560, H = 210, L = 34, R = 16, T = 20, B = 30;
+  const maxY = Math.max(WEEKLY_TARGET, ...points.map((p) => p.total));
+  const yTop = Math.max(4, Math.ceil(maxY / 2) * 2);
+  const x = (i) => L + (points.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (points.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - v / yTop);
+  const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.total).toFixed(1)}`).join(" ");
+  const area = `${line} L${x(points.length - 1).toFixed(1)},${y(0)} L${x(0).toFixed(1)},${y(0)} Z`;
+  const step = points.length > 10 ? 2 : 1;
+  const ticks = [0, 1, 2, 3, 4].map((k) => Math.round((yTop * k) / 4));
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14, marginBottom: 16 }}>
+      <div style={{ ...styles.card, gridColumn: "span 1" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Üye artışı</div>
+          <div style={{ fontSize: 12.5, color: "var(--muted)" }}>{dLabel(GROWTH_START)}’den beri, haftalık</div>
+          <div style={{ marginLeft: "auto", fontWeight: 800, fontSize: 20, color: "#1F6F54" }}>+{thisWeek.total}</div>
+        </div>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", marginTop: 8 }} role="img" aria-label="Haftalık toplam yeni üye sayısı">
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth="1" />
+              <text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{t}</text>
+            </g>
+          ))}
+          <path d={area} fill="#1F6F54" opacity="0.10" />
+          <path d={line} fill="none" stroke="#1F6F54" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          {points.map((p, i) => (
+            <g key={p.week}>
+              <circle cx={x(i)} cy={y(p.total)} r={i === points.length - 1 ? 5 : 3.5} fill="#1F6F54" />
+              <text x={x(i)} y={y(p.total) - 9} textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--ink)">{p.total}</text>
+              {(i % step === 0 || i === points.length - 1) && (
+                <text x={x(i)} y={H - 10} textAnchor="middle" fontSize="10.5" fill="var(--muted)">{dLabel(p.week)}</text>
+              )}
+            </g>
+          ))}
+        </svg>
+        <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>Her nokta: o haftanın sonuna kadar toplam kazanılan yeni üye.</div>
+      </div>
+
+      <div style={styles.card}>
+        <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 10 }}>Yeni üye hedefi</div>
+
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <div style={{ fontSize: 30, fontWeight: 800, color: weekDone ? "#1F6F54" : "var(--ink)" }}>{thisWeek.gained}<span style={{ fontSize: 18, color: "var(--muted)" }}> / {WEEKLY_TARGET}</span></div>
+          <div style={{ fontSize: 13, color: "var(--muted)" }}>bu hafta</div>
+        </div>
+        <div style={{ height: 8, borderRadius: 6, background: "var(--border)", overflow: "hidden", margin: "8px 0 6px" }}>
+          <div style={{ width: `${Math.min(100, (thisWeek.gained / WEEKLY_TARGET) * 100)}%`, height: "100%", background: weekDone ? "#1F6F54" : "#E2A33D" }} />
+        </div>
+        <div style={{ fontSize: 13, fontWeight: 600, color: weekDone ? "#1F6F54" : daysLeftWeek <= 2 ? "#C1443C" : "var(--ink)" }}>
+          {weekDone
+            ? `Hedef tamam${thisWeek.gained > WEEKLY_TARGET ? ` (+${thisWeek.gained - WEEKLY_TARGET} fazla)` : ""} — bravo!`
+            : `${WEEKLY_TARGET - thisWeek.gained} üye daha lazım · ${daysLeftWeek === 1 ? "son gün (bugün)" : `${daysLeftWeek} gün kaldı`}`}
+        </div>
+
+        <div style={{ borderTop: "1px solid var(--border)", margin: "14px 0 12px" }} />
+
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <div style={{ fontSize: 24, fontWeight: 800, color: monthDone ? "#1F6F54" : "var(--ink)" }}>{monthCount}<span style={{ fontSize: 16, color: "var(--muted)" }}> / {monthTarget}</span></div>
+          <div style={{ fontSize: 13, color: "var(--muted)", textTransform: "capitalize" }}>{monthLabel(monthStr)}</div>
+        </div>
+        <div style={{ height: 6, borderRadius: 6, background: "var(--border)", overflow: "hidden", margin: "8px 0 6px" }}>
+          <div style={{ width: `${Math.min(100, (monthCount / monthTarget) * 100)}%`, height: "100%", background: monthDone ? "#1F6F54" : "#E2A33D" }} />
+        </div>
+        <div style={{ fontSize: 12.5, color: monthDone ? "#1F6F54" : "var(--muted)", fontWeight: 600 }}>
+          {monthDone ? "Aylık hedef tamam" : `${monthTarget - monthCount} üye daha · ${daysLeftMonth} gün kaldı`}
+          <span style={{ fontWeight: 400, color: "var(--muted)" }}> (haftada {WEEKLY_TARGET} = ayda ~{monthTarget})</span>
+        </div>
+
+        {past.length > 0 && (
+          <>
+            <div style={{ fontSize: 12, color: "var(--muted)", margin: "14px 0 6px" }}>Geçmiş haftalar</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {past.map((p) => {
+                const hit = p.gained >= WEEKLY_TARGET;
+                return (
+                  <div key={p.week} title={`${dLabel(p.week)} haftası`} style={{ fontSize: 12, fontWeight: 700, padding: "4px 8px", borderRadius: 8, background: hit ? "#E3F0E8" : "#FBE4E2", color: hit ? "#2F6B4F" : "#A6332B" }}>
+                    {dLabel(p.week)} · {p.gained} {hit ? "✓" : "✗"}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CustomersTab({ customers, setCustomers, sessions, staff, role }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(null); // customer obj or 'new' or null
@@ -930,6 +1061,8 @@ function CustomersTab({ customers, setCustomers, sessions, staff, role }) {
       <div style={{ maxWidth: 260, marginBottom: 14 }}>
         <StatCard label="Toplam üye" value={customers.length} icon={Users} />
       </div>
+
+      {isOwner && <GrowthPanel customers={customers} />}
 
       <div style={styles.searchBar}>
         <Search size={15} color="var(--muted)" />
@@ -1181,11 +1314,20 @@ function CustomerModal({ initial, onClose, onSave, sessions, staff }) {
             </div>
             <div style={styles.fieldRow} className="responsive-row">
               <Field label="Seans sayısı">
-                <select style={styles.input} value={p.sessionCount} onChange={(e) => updatePackage(p.id, "sessionCount", Number(e.target.value))}>
-                  <option value={8}>8 seanslık paket</option>
-                  <option value={10}>10 seanslık paket</option>
-                  <option value={12}>12 seanslık paket</option>
-                </select>
+                <input
+                  type="number" min="1" style={styles.input} value={p.sessionCount}
+                  onChange={(e) => updatePackage(p.id, "sessionCount", e.target.value === "" ? "" : Math.max(1, Math.floor(Number(e.target.value))))}
+                />
+                <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                  {[8, 10, 12].map((n) => (
+                    <button
+                      key={n} type="button" onClick={() => updatePackage(p.id, "sessionCount", n)}
+                      style={{ ...styles.typeChip, borderColor: Number(p.sessionCount) === n ? "var(--brand)" : "var(--border)", background: Number(p.sessionCount) === n ? "rgba(0,0,0,0.06)" : "transparent", fontWeight: Number(p.sessionCount) === n ? 700 : 500 }}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
               </Field>
               <Field label="Kullanılan seans">
                 <input type="number" min="0" style={styles.input} value={p.sessionsUsed} onChange={(e) => updatePackage(p.id, "sessionsUsed", e.target.value)} />

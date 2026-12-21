@@ -2663,7 +2663,7 @@ function BookSessionModal({ date, initial, sessions, staff, customers, onClose, 
    Ticks are remembered per member per month (customer.paymentChecks).
 ------------------------------------------------------------------- */
 const QUICK_REASONS = ["Peşin paket aldı", "Tatilde / ara verdi", "Sonra ödeyecek"];
-function MonthlyUnpaidCard({ customers, setCustomers, onOpen }) {
+function MonthlyUnpaidCard({ customers, setCustomers, onOpen, staff }) {
   const [month, setMonth] = useState(currentMonthStr());
   const [showChecked, setShowChecked] = useState(false);
   const dShort = (d) => new Date(d + "T00:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
@@ -2673,11 +2673,20 @@ function MonthlyUnpaidCard({ customers, setCustomers, onOpen }) {
     const paidDates = pkgs.filter((p) => p.paid).map((p) => p.paidDate || p.purchaseDate || "").filter(Boolean).sort();
     const paidThisMonth = paidDates.some((d) => d.startsWith(month));
     const remaining = pkgs.reduce((sum, p) => sum + Math.max(0, (Number(p.sessionCount) || 0) - (Number(p.sessionsUsed) || 0)), 0);
-    return { c, paidThisMonth, lastPaid: paidDates[paidDates.length - 1] || "", remaining, check: (c.paymentChecks || {})[month] || null };
+    // the trainer of the member's most recent package (latest paid / purchase date)
+    const lastPkg = [...pkgs].sort((a, b) => (b.paidDate || b.purchaseDate || "").localeCompare(a.paidDate || a.purchaseDate || ""))[0];
+    const trainer = lastPkg ? (pkgTrainerName(lastPkg, staff) || "Antrenör seçilmedi") : "Antrenör seçilmedi";
+    return { c, paidThisMonth, trainer, lastPaid: paidDates[paidDates.length - 1] || "", remaining, check: (c.paymentChecks || {})[month] || null };
   });
   const missing = info.filter((x) => !x.paidThisMonth);
   const open = missing.filter((x) => !x.check).sort((a, b) => a.remaining - b.remaining || a.c.name.localeCompare(b.c.name, "tr"));
   const checked = missing.filter((x) => x.check).sort((a, b) => a.c.name.localeCompare(b.c.name, "tr"));
+  // group the open list by trainer: staff in their usual order, then Salon, then "not chosen"
+  const trainerOrder = [...(staff || []).map((t) => t.name), "Salon", "Antrenör seçilmedi"];
+  const groupNames = [...new Set(open.map((x) => x.trainer))].sort((a, b) => {
+    const ia = trainerOrder.indexOf(a), ib = trainerOrder.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b, "tr");
+  });
 
   function setCheck(customerId, value) {
     setCustomers((prev) => prev.map((c) => {
@@ -2702,8 +2711,13 @@ function MonthlyUnpaidCard({ customers, setCustomers, onOpen }) {
       </div>
 
       {open.length === 0 && <EmptyState text={missing.length === 0 ? "Herkes bu ay ödeme yapmış." : "Kalan herkes işaretlendi."} />}
+      {groupNames.map((tn) => (
+      <div key={tn} style={{ marginBottom: 14 }}>
+      <div style={{ fontWeight: 800, fontSize: 14, margin: "4px 0 8px", display: "flex", alignItems: "center", gap: 8 }}>
+        {tn} <Pill>{open.filter((x) => x.trainer === tn).length}</Pill>
+      </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {open.map(({ c, lastPaid, remaining }) => (
+        {open.filter((x) => x.trainer === tn).map(({ c, lastPaid, remaining }) => (
           <div key={c.id} style={styles.paymentRow}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <button onClick={() => onOpen(c.id)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}>
@@ -2720,6 +2734,8 @@ function MonthlyUnpaidCard({ customers, setCustomers, onOpen }) {
           </div>
         ))}
       </div>
+      </div>
+      ))}
 
       {checked.length > 0 && (
         <div style={{ marginTop: 14 }}>
@@ -2728,10 +2744,10 @@ function MonthlyUnpaidCard({ customers, setCustomers, onOpen }) {
           </button>
           {showChecked && (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
-              {checked.map(({ c, check }) => (
+              {checked.map(({ c, check, trainer }) => (
                 <div key={c.id} style={styles.paymentRow}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 14.5 }}>{c.name}</div>
+                    <div style={{ fontWeight: 700, fontSize: 14.5 }}>{c.name} <span style={{ fontWeight: 400, fontSize: 12, color: "var(--muted)" }}>· {trainer}</span></div>
                     <input
                       style={{ ...styles.input, marginTop: 6, padding: "6px 10px", fontSize: 12.5 }}
                       placeholder="Neden? (isteğe bağlı)" value={check.note || ""}
@@ -2832,7 +2848,7 @@ function PaymentsTab({ customers, setCustomers, sessions, staff }) {
       </Card>
 
       <div style={{ marginTop: 16 }}>
-        <MonthlyUnpaidCard customers={customers} setCustomers={setCustomers} onOpen={setViewingCustomerId} />
+        <MonthlyUnpaidCard customers={customers} setCustomers={setCustomers} onOpen={setViewingCustomerId} staff={staff} />
       </div>
 
       {viewingCustomer && (

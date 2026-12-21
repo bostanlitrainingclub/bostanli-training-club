@@ -1234,6 +1234,7 @@ function CustomerModal({ initial, onClose, onSave, sessions, staff }) {
       membershipFormDone,
       balance: Number(balance) || 0,
       notes: notes.trim() || "",
+      paymentChecks: initial?.paymentChecks || {},
       packages: packages.map((p) => ({
         ...p,
         sessionCount: Number(p.sessionCount) || 8,
@@ -2655,6 +2656,107 @@ function BookSessionModal({ date, initial, sessions, staff, customers, onClose, 
 /* ---------------------------------------------------------------
    PAYMENTS
 ------------------------------------------------------------------*/
+/* ------------------------------------------------------------------
+   MEMBERS WHO HAVEN'T PAID THIS MONTH — everyone without a package payment
+   dated in the chosen month. The owner can tick a member off (with a short
+   reason, e.g. "paid ahead") so the list only shows who still needs a look.
+   Ticks are remembered per member per month (customer.paymentChecks).
+------------------------------------------------------------------- */
+const QUICK_REASONS = ["Peşin paket aldı", "Tatilde / ara verdi", "Sonra ödeyecek"];
+function MonthlyUnpaidCard({ customers, setCustomers, onOpen }) {
+  const [month, setMonth] = useState(currentMonthStr());
+  const [showChecked, setShowChecked] = useState(false);
+  const dShort = (d) => new Date(d + "T00:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+
+  const info = customers.map((c) => {
+    const pkgs = c.packages || [];
+    const paidDates = pkgs.filter((p) => p.paid).map((p) => p.paidDate || p.purchaseDate || "").filter(Boolean).sort();
+    const paidThisMonth = paidDates.some((d) => d.startsWith(month));
+    const remaining = pkgs.reduce((sum, p) => sum + Math.max(0, (Number(p.sessionCount) || 0) - (Number(p.sessionsUsed) || 0)), 0);
+    return { c, paidThisMonth, lastPaid: paidDates[paidDates.length - 1] || "", remaining, check: (c.paymentChecks || {})[month] || null };
+  });
+  const missing = info.filter((x) => !x.paidThisMonth);
+  const open = missing.filter((x) => !x.check).sort((a, b) => a.remaining - b.remaining || a.c.name.localeCompare(b.c.name, "tr"));
+  const checked = missing.filter((x) => x.check).sort((a, b) => a.c.name.localeCompare(b.c.name, "tr"));
+
+  function setCheck(customerId, value) {
+    setCustomers((prev) => prev.map((c) => {
+      if (c.id !== customerId) return c;
+      const next = { ...(c.paymentChecks || {}) };
+      if (value) next[month] = value; else delete next[month];
+      return { ...c, paymentChecks: next };
+    }));
+  }
+
+  return (
+    <Card title="Bu ay ödeme yapmayan üyeler">
+      <div style={styles.dateNav}>
+        <button style={styles.iconBtn} onClick={() => setMonth((m) => shiftMonth(m, -1))}><ChevronLeft size={16} /></button>
+        <div style={{ fontWeight: 600, fontSize: 14, flex: 1, textTransform: "capitalize" }}>{monthLabel(month)}</div>
+        <button style={styles.iconBtn} onClick={() => setMonth((m) => shiftMonth(m, 1))}><ChevronRight size={16} /></button>
+        <button style={styles.linkBtn} onClick={() => setMonth(currentMonthStr())}>Bu ay</button>
+      </div>
+      <div style={{ fontSize: 12.5, color: "var(--muted)", margin: "10px 0 12px" }}>
+        {customers.length - missing.length} üye bu ay ödeme yaptı · <b>{open.length}</b> üye ödeme yapmadı{checked.length > 0 ? ` · ${checked.length} üye işaretlendi` : ""}.
+        Nedenini biliyorsanız kutuyu işaretleyin, listeden kalkar.
+      </div>
+
+      {open.length === 0 && <EmptyState text={missing.length === 0 ? "Herkes bu ay ödeme yapmış." : "Kalan herkes işaretlendi."} />}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {open.map(({ c, lastPaid, remaining }) => (
+          <div key={c.id} style={styles.paymentRow}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <button onClick={() => onOpen(c.id)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}>
+                <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink)", textDecoration: "underline", textDecorationColor: "var(--border)", textUnderlineOffset: 3 }}>{c.name}</div>
+              </button>
+              <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                {lastPaid ? `Son ödeme: ${dShort(lastPaid)}` : "Hiç ödeme kaydı yok"} · <b style={{ color: remaining === 0 ? "#C1443C" : "var(--muted)" }}>{remaining} seans kaldı</b>
+              </div>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
+              Biliyorum
+              <input type="checkbox" checked={false} onChange={() => setCheck(c.id, { note: "", at: todayStr() })} />
+            </label>
+          </div>
+        ))}
+      </div>
+
+      {checked.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <button style={styles.linkBtn} onClick={() => setShowChecked((v) => !v)}>
+            {showChecked ? "İşaretlenenleri gizle" : `İşaretlenenleri göster (${checked.length})`}
+          </button>
+          {showChecked && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+              {checked.map(({ c, check }) => (
+                <div key={c.id} style={styles.paymentRow}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14.5 }}>{c.name}</div>
+                    <input
+                      style={{ ...styles.input, marginTop: 6, padding: "6px 10px", fontSize: 12.5 }}
+                      placeholder="Neden? (isteğe bağlı)" value={check.note || ""}
+                      onChange={(e) => setCheck(c.id, { ...check, note: e.target.value })}
+                    />
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                      {QUICK_REASONS.map((r) => (
+                        <button key={r} type="button" style={styles.typeChip} onClick={() => setCheck(c.id, { ...check, note: r })}>{r}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
+                    İşaretli
+                    <input type="checkbox" checked onChange={() => setCheck(c.id, null)} />
+                  </label>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function PaymentsTab({ customers, setCustomers, sessions, staff }) {
   const [viewingCustomerId, setViewingCustomerId] = useState(null);
 
@@ -2728,6 +2830,10 @@ function PaymentsTab({ customers, setCustomers, sessions, staff }) {
           })}
         </div>
       </Card>
+
+      <div style={{ marginTop: 16 }}>
+        <MonthlyUnpaidCard customers={customers} setCustomers={setCustomers} onOpen={setViewingCustomerId} />
+      </div>
 
       {viewingCustomer && (
         <CustomerModal

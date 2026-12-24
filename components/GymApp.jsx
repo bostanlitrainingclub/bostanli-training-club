@@ -2967,6 +2967,7 @@ function PayoutStatementTab({ customers, setCustomers, staff }) {
   const [month, setMonth] = useState(currentMonthStr());
   const [copiedId, setCopiedId] = useState(null);
   const [showUnsched, setShowUnsched] = useState(false);
+  const [showProjDetail, setShowProjDetail] = useState(false);
   const rows = computeTrainerPayments(month, customers);
   const dShort = (d) => new Date(d + "T00:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
   const payDayLabel = new Date(`${shiftMonth(month, 1)}-01T00:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
@@ -3136,6 +3137,102 @@ function PayoutStatementTab({ customers, setCustomers, staff }) {
         </div>
       )}
 
+      <div style={{ marginBottom: 16, border: "2px dashed #E2A33D", background: "#FFF8E6", borderRadius: 12, padding: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Pill tone="warn">TAHMİN</Pill>
+          <div style={{ fontWeight: 800, fontSize: 16 }}>Beklenen ödemeler — henüz ödenmedi</div>
+        </div>
+        <div style={{ fontSize: 12.5, color: "#8A5A12", margin: "6px 0 12px" }}>
+          Bu tutarlar <b>ödenmiş sayılmaz</b> ve yukarıdaki tahsilat / hakediş toplamlarına dahil değildir. Sadece planlama içindir. Paket “Ödendi” işaretlenince gerçek rakamlara geçer.
+        </div>
+
+        <div style={{ ...styles.grid3, marginBottom: 12 }}>
+          <StatCard label="Beklenen tahsilat (tahmini)" value={fmtTL(projTotal)} icon={Wallet} />
+          <StatCard label="Antrenörlere düşecek (tahmini)" value={fmtTL(projShare)} icon={Dumbbell} />
+          <StatCard label="Salonda kalacak (tahmini)" value={fmtTL(projGym)} icon={TrendingUp} />
+        </div>
+
+        {projRows.length > 0 && (
+          <div style={{ fontSize: 13, background: "rgba(255,255,255,0.7)", borderRadius: 8, padding: "10px 12px", marginBottom: 12 }}>
+            Ay sonu görünümü (gerçekleşen + tahmini): tahsilat <b>{fmtTL(totalCollected + projTotal)}</b> · antrenör hakedişi <b>{fmtTL(totalOwed + projShare)}</b>
+          </div>
+        )}
+
+        {projUnassigned.length > 0 && (
+          <div style={{ fontSize: 12.5, color: "#A6332B", marginBottom: 10 }}>
+            {projUnassigned.length} beklenen ödemede antrenör seçilmemiş ({fmtTL(projUnassignedAmt)}) — antrenör payı hesaplanmadı.
+          </div>
+        )}
+
+        {projRows.length === 0 && (
+          <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 8 }}>
+            {monthLabel(month)} için beklenen ödeme yok. Aşağıdaki listeden bir paketin beklenen tarihini seçin.
+          </div>
+        )}
+
+        <button style={{ ...styles.linkBtn, marginBottom: 8 }} onClick={() => setShowProjDetail((v) => !v)}>
+          {showProjDetail ? "Detayı gizle" : `Detayı göster / tarihleri düzenle (${projRows.length} beklenen)`}
+        </button>
+        {showProjDetail && (<>
+        <div style={{ display: "grid", gap: 10 }}>
+          {projGroups.map((g) => (
+            <div key={g.id} style={{ ...styles.card, borderStyle: "dashed" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>{g.name}</div>
+                <Pill>{g.rows.length} beklenen</Pill>
+                <div style={{ marginLeft: "auto", textAlign: "right" }}>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>~ {fmtTL(g.total)}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--muted)" }}>tahmini hakediş · {fmtTL(g.collected)} beklenen tahsilattan</div>
+                </div>
+              </div>
+              {g.rows.map(projRowView)}
+            </div>
+          ))}
+          {projGymRows.length > 0 && (
+            <div style={{ ...styles.card, borderStyle: "dashed" }}>
+              <div style={{ fontWeight: 700, fontSize: 15 }}>Salon (antrenör payı yok)</div>
+              {projGymRows.map(projRowView)}
+            </div>
+          )}
+          {projUnassigned.length > 0 && (
+            <div style={{ ...styles.card, borderStyle: "dashed" }}>
+              <div style={{ fontWeight: 700, fontSize: 15 }}>Antrenör seçilmedi</div>
+              {projUnassigned.map(projRowView)}
+            </div>
+          )}
+        </div>
+
+        <div style={{ marginTop: 12 }}>
+          <button style={styles.linkBtn} onClick={() => setShowUnsched((v) => !v)}>
+            {showUnsched ? "Tarihsiz paketleri gizle" : `Tahmine eklenebilecek ödenmemiş paketler (${projUnsched.length})`}
+          </button>
+          {showUnsched && (
+            <div style={{ marginTop: 6 }}>
+              {projUnsched.length === 0 && <div style={{ fontSize: 13, color: "var(--muted)" }}>Tarihsiz ödenmemiş paket yok.</div>}
+              {projUnsched.map((r) => (
+                <div key={r.customer.id + r.pkg.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "8px 0", borderTop: "1px dashed #E2C98A", fontSize: 13, flexWrap: "wrap" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{r.customer.name}</div>
+                    <div style={{ color: "var(--muted)", fontSize: 12.5 }}>
+                      {SESSION_TYPES[r.pkg.type].label} · {r.count} seans · {fmtTL(r.amount)} · {pkgTrainerName(r.pkg, staff) || "antrenör seçilmedi"}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: 12, color: "var(--muted)" }}>Ne zaman ödeyecek?</span>
+                    <input type="date" value="" onChange={(e) => e.target.value && setExpected(r, e.target.value)}
+                      style={{ ...styles.input, width: "auto", padding: "4px 8px", fontSize: 12.5 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 10 }}>
+          Yeni bir üye paket alacaksa önce Üyeler’den paketi ekleyin (ödendi işaretlemeyin), sonra buradan beklenen tarihini seçin.
+        </div>
+        </>)}
+      </div>
+
       {rows.length === 0 && <EmptyState text="Bu ay ödenmiş paket yok. Bir paketi “Ödendi” işaretlediğinizde burada görünür." />}
 
       <div style={{ display: "grid", gap: 14 }}>
@@ -3232,96 +3329,6 @@ function PayoutStatementTab({ customers, setCustomers, staff }) {
         })}
       </div>
 
-      <div style={{ marginTop: 22, border: "2px dashed #E2A33D", background: "#FFF8E6", borderRadius: 12, padding: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <Pill tone="warn">TAHMİN</Pill>
-          <div style={{ fontWeight: 800, fontSize: 16 }}>Beklenen ödemeler — henüz ödenmedi</div>
-        </div>
-        <div style={{ fontSize: 12.5, color: "#8A5A12", margin: "6px 0 12px" }}>
-          Bu tutarlar <b>ödenmiş sayılmaz</b> ve yukarıdaki tahsilat / hakediş toplamlarına dahil değildir. Sadece planlama içindir. Paket “Ödendi” işaretlenince gerçek rakamlara geçer.
-        </div>
-
-        <div style={{ ...styles.grid3, marginBottom: 12 }}>
-          <StatCard label="Beklenen tahsilat (tahmini)" value={fmtTL(projTotal)} icon={Wallet} />
-          <StatCard label="Antrenörlere düşecek (tahmini)" value={fmtTL(projShare)} icon={Dumbbell} />
-          <StatCard label="Salonda kalacak (tahmini)" value={fmtTL(projGym)} icon={TrendingUp} />
-        </div>
-
-        {projRows.length > 0 && (
-          <div style={{ fontSize: 13, background: "rgba(255,255,255,0.7)", borderRadius: 8, padding: "10px 12px", marginBottom: 12 }}>
-            Ay sonu görünümü (gerçekleşen + tahmini): tahsilat <b>{fmtTL(totalCollected + projTotal)}</b> · antrenör hakedişi <b>{fmtTL(totalOwed + projShare)}</b>
-          </div>
-        )}
-
-        {projUnassigned.length > 0 && (
-          <div style={{ fontSize: 12.5, color: "#A6332B", marginBottom: 10 }}>
-            {projUnassigned.length} beklenen ödemede antrenör seçilmemiş ({fmtTL(projUnassignedAmt)}) — antrenör payı hesaplanmadı.
-          </div>
-        )}
-
-        {projRows.length === 0 && (
-          <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 8 }}>
-            {monthLabel(month)} için beklenen ödeme yok. Aşağıdaki listeden bir paketin beklenen tarihini seçin.
-          </div>
-        )}
-
-        <div style={{ display: "grid", gap: 10 }}>
-          {projGroups.map((g) => (
-            <div key={g.id} style={{ ...styles.card, borderStyle: "dashed" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>{g.name}</div>
-                <Pill>{g.rows.length} beklenen</Pill>
-                <div style={{ marginLeft: "auto", textAlign: "right" }}>
-                  <div style={{ fontWeight: 700, fontSize: 16 }}>~ {fmtTL(g.total)}</div>
-                  <div style={{ fontSize: 11.5, color: "var(--muted)" }}>tahmini hakediş · {fmtTL(g.collected)} beklenen tahsilattan</div>
-                </div>
-              </div>
-              {g.rows.map(projRowView)}
-            </div>
-          ))}
-          {projGymRows.length > 0 && (
-            <div style={{ ...styles.card, borderStyle: "dashed" }}>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>Salon (antrenör payı yok)</div>
-              {projGymRows.map(projRowView)}
-            </div>
-          )}
-          {projUnassigned.length > 0 && (
-            <div style={{ ...styles.card, borderStyle: "dashed" }}>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>Antrenör seçilmedi</div>
-              {projUnassigned.map(projRowView)}
-            </div>
-          )}
-        </div>
-
-        <div style={{ marginTop: 12 }}>
-          <button style={styles.linkBtn} onClick={() => setShowUnsched((v) => !v)}>
-            {showUnsched ? "Tarihsiz paketleri gizle" : `Tahmine eklenebilecek ödenmemiş paketler (${projUnsched.length})`}
-          </button>
-          {showUnsched && (
-            <div style={{ marginTop: 6 }}>
-              {projUnsched.length === 0 && <div style={{ fontSize: 13, color: "var(--muted)" }}>Tarihsiz ödenmemiş paket yok.</div>}
-              {projUnsched.map((r) => (
-                <div key={r.customer.id + r.pkg.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "8px 0", borderTop: "1px dashed #E2C98A", fontSize: 13, flexWrap: "wrap" }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600 }}>{r.customer.name}</div>
-                    <div style={{ color: "var(--muted)", fontSize: 12.5 }}>
-                      {SESSION_TYPES[r.pkg.type].label} · {r.count} seans · {fmtTL(r.amount)} · {pkgTrainerName(r.pkg, staff) || "antrenör seçilmedi"}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 12, color: "var(--muted)" }}>Ne zaman ödeyecek?</span>
-                    <input type="date" value="" onChange={(e) => e.target.value && setExpected(r, e.target.value)}
-                      style={{ ...styles.input, width: "auto", padding: "4px 8px", fontSize: 12.5 }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 10 }}>
-          Yeni bir üye paket alacaksa önce Üyeler’den paketi ekleyin (ödendi işaretlemeyin), sonra buradan beklenen tarihini seçin.
-        </div>
-      </div>
     </div>
   );
 }

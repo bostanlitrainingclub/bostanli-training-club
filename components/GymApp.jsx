@@ -1382,6 +1382,18 @@ function CustomerModal({ initial, onClose, onSave, sessions, staff }) {
                 Bu paket ödendi
               </span>
             </label>
+            {!p.paid && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12.5, color: "var(--muted)" }}>Ne zaman ödeyecek? (tahmin için):</span>
+                <input
+                  type="date"
+                  value={p.expectedDate || ""}
+                  onChange={(e) => updatePackage(p.id, "expectedDate", e.target.value || null)}
+                  style={{ ...styles.input, width: "auto", padding: "6px 10px" }}
+                />
+                {p.expectedDate && <span style={{ fontSize: 12, color: "#95651A" }}>Hakediş → Tahmin bölümünde görünür</span>}
+              </div>
+            )}
             {p.paid && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 12.5, color: "var(--muted)" }}>Ödeme tarihi:</span>
@@ -3196,6 +3208,25 @@ function PayoutStatementTab({ customers, setCustomers, staff }) {
                   </div>
                 </>
               )}
+              {(() => {
+                const pg = projGroups.find((x) => x.id === g.trainer.id);
+                if (!pg) return null;
+                return (
+                  <div style={{ marginTop: 12, border: "2px dashed #E2A33D", background: "#FFF8E6", borderRadius: 10, padding: "10px 12px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <Pill tone="warn">TAHMİN</Pill>
+                      <span style={{ fontWeight: 700, fontSize: 13.5 }}>Beklenen — henüz ödenmedi</span>
+                      <span style={{ marginLeft: "auto", fontWeight: 800, fontSize: 15 }}>~ {fmtTL(pg.total)}</span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "#8A5A12", marginTop: 6 }}>
+                      {pg.rows.map((r) => `${r.customer.name} (${dShort(r.expected)}, ${fmtTL(r.share)})`).join(" · ")}
+                    </div>
+                    <div style={{ fontSize: 12.5, marginTop: 6 }}>
+                      Gerçekleşen + tahmini hakediş: <b>{fmtTL(g.total + pg.total)}</b> <span style={{ color: "var(--muted)" }}>(ödenmiş sayılmaz)</span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           );
         })}

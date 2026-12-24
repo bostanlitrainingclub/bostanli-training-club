@@ -3152,11 +3152,41 @@ function PayoutStatementTab({ customers, setCustomers, staff }) {
           <StatCard label="Salonda kalacak (tahmini)" value={fmtTL(projGym)} icon={TrendingUp} />
         </div>
 
-        {projRows.length > 0 && (
-          <div style={{ fontSize: 13, background: "rgba(255,255,255,0.7)", borderRadius: 8, padding: "10px 12px", marginBottom: 12 }}>
-            Ay sonu görünümü (gerçekleşen + tahmini): tahsilat <b>{fmtTL(totalCollected + projTotal)}</b> · antrenör hakedişi <b>{fmtTL(totalOwed + projShare)}</b>
-          </div>
-        )}
+        {projRows.length > 0 && (() => {
+          const realGym = totalCollected - totalOwed - unassignedAmount;
+          const lines = [
+            { label: "Tahsilat", real: totalCollected, proj: projTotal },
+            { label: "Antrenör hakedişi", real: totalOwed, proj: projShare },
+            { label: "Salonda kalan", real: realGym, proj: projGym },
+          ];
+          const cell = { padding: "7px 8px", textAlign: "right", whiteSpace: "nowrap" };
+          return (
+            <div style={{ background: "#fff", border: "1px solid #E2C98A", borderRadius: 10, padding: "10px 12px", marginBottom: 12, overflowX: "auto" }}>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>Ay sonu görünümü — {monthLabel(month)}</div>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+                <thead>
+                  <tr style={{ color: "var(--muted)", fontSize: 12 }}>
+                    <th style={{ ...cell, textAlign: "left" }}></th>
+                    <th style={cell}>Şu an (ödenen)</th>
+                    <th style={{ ...cell, color: "#8A5A12" }}>+ Tahmini (ödenmedi)</th>
+                    <th style={cell}>= Toplam</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((l) => (
+                    <tr key={l.label} style={{ borderTop: "1px solid var(--border)" }}>
+                      <td style={{ ...cell, textAlign: "left", fontWeight: 600 }}>{l.label}</td>
+                      <td style={cell}>{fmtTL(l.real)}</td>
+                      <td style={{ ...cell, color: "#8A5A12", fontWeight: 600 }}>+ {fmtTL(l.proj)}</td>
+                      <td style={{ ...cell, fontWeight: 800, fontSize: 15 }}>{fmtTL(l.real + l.proj)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 6 }}>Tahmini kısım henüz ödenmedi; sadece planlama içindir.</div>
+            </div>
+          );
+        })()}
 
         {projUnassigned.length > 0 && (
           <div style={{ fontSize: 12.5, color: "#A6332B", marginBottom: 10 }}>

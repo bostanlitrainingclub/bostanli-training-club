@@ -909,8 +909,13 @@ function memberJoinDate(c) {
   return dates.length ? dates.sort()[0] : null;
 }
 function GrowthPanel({ customers }) {
+  const [openWeek, setOpenWeek] = useState(null);
   const today = todayStr();
-  const joins = customers.map(memberJoinDate).filter((d) => d && d >= GROWTH_START);
+  const joined = customers
+    .map((c) => ({ c, date: memberJoinDate(c) }))
+    .filter((x) => x.date && x.date >= GROWTH_START);
+  const joins = joined.map((x) => x.date);
+  const namesBetween = (from, to) => joined.filter((x) => x.date >= from && x.date <= to).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.c.name.localeCompare(b.c.name, "tr"));
   const countBetween = (from, to) => joins.filter((d) => d >= from && d <= to).length; // inclusive
 
   // weeks, Monday to Sunday, from the club's first week up to this week
@@ -920,7 +925,7 @@ function GrowthPanel({ customers }) {
   const points = weeks.map((w) => {
     const gained = countBetween(w, addDays(w, 6));
     running += gained;
-    return { week: w, gained, total: running };
+    return { week: w, gained, total: running, names: namesBetween(w, addDays(w, 6)) };
   });
 
   const thisWeek = points[points.length - 1];
@@ -992,6 +997,11 @@ function GrowthPanel({ customers }) {
             ? `Hedef tamam${thisWeek.gained > WEEKLY_TARGET ? ` (+${thisWeek.gained - WEEKLY_TARGET} fazla)` : ""} — bravo!`
             : `${WEEKLY_TARGET - thisWeek.gained} üye daha lazım · ${daysLeftWeek === 1 ? "son gün (bugün)" : `${daysLeftWeek} gün kaldı`}`}
         </div>
+        {thisWeek.names.length > 0 && (
+          <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6 }}>
+            Bu hafta: {thisWeek.names.map((x) => x.c.name).join(", ")}
+          </div>
+        )}
 
         <div style={{ borderTop: "1px solid var(--border)", margin: "14px 0 12px" }} />
 
@@ -1013,13 +1023,38 @@ function GrowthPanel({ customers }) {
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {past.map((p) => {
                 const hit = p.gained >= WEEKLY_TARGET;
+                const isOpen = openWeek === p.week;
                 return (
-                  <div key={p.week} title={`${dLabel(p.week)} haftası`} style={{ fontSize: 12, fontWeight: 700, padding: "4px 8px", borderRadius: 8, background: hit ? "#E3F0E8" : "#FBE4E2", color: hit ? "#2F6B4F" : "#A6332B" }}>
+                  <button
+                    key={p.week} type="button"
+                    title={`${dLabel(p.week)} haftası — isimleri görmek için tıklayın`}
+                    onClick={() => setOpenWeek(isOpen ? null : p.week)}
+                    style={{ fontSize: 12, fontWeight: 700, padding: "4px 8px", borderRadius: 8, border: isOpen ? "1.5px solid var(--ink)" : "1.5px solid transparent", background: hit ? "#E3F0E8" : "#FBE4E2", color: hit ? "#2F6B4F" : "#A6332B", cursor: "pointer" }}
+                  >
                     {dLabel(p.week)} · {p.gained} {hit ? "✓" : "✗"}
-                  </div>
+                  </button>
                 );
               })}
             </div>
+            {openWeek && (() => {
+              const wk = points.find((p) => p.week === openWeek);
+              if (!wk) return null;
+              return (
+                <div style={{ fontSize: 12.5, marginTop: 8, padding: "8px 10px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 2 }}>{dLabel(wk.week)} – {dLabel(addDays(wk.week, 6))}</div>
+                  {wk.names.length === 0 ? (
+                    <span style={{ color: "var(--muted)" }}>Bu hafta yeni üye yok.</span>
+                  ) : (
+                    wk.names.map((x) => (
+                      <div key={x.c.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "3px 0" }}>
+                        <span>{x.c.name}</span>
+                        <span style={{ color: "var(--muted)" }}>{dLabel(x.date)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              );
+            })()}
           </>
         )}
       </div>

@@ -935,7 +935,8 @@ function GrowthPanel({ customers }) {
   const monthStr = today.slice(0, 7);
   const dim = new Date(Number(monthStr.slice(0, 4)), Number(monthStr.slice(5, 7)), 0).getDate();
   const monthTarget = Math.round(WEEKLY_TARGET * dim / 7);
-  const monthCount = countBetween(`${monthStr}-01`, `${monthStr}-${String(dim).padStart(2, "0")}`);
+  const monthNames = namesBetween(`${monthStr}-01`, `${monthStr}-${String(dim).padStart(2, "0")}`);
+  const monthCount = monthNames.length;
   const daysLeftMonth = dim - Number(today.slice(8, 10)) + 1;
   const monthDone = monthCount >= monthTarget;
   const dLabel = (d) => new Date(d + "T00:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
@@ -1016,6 +1017,11 @@ function GrowthPanel({ customers }) {
           {monthDone ? "Aylık hedef tamam" : `${monthTarget - monthCount} üye daha · ${daysLeftMonth} gün kaldı`}
           <span style={{ fontWeight: 400, color: "var(--muted)" }}> (haftada {WEEKLY_TARGET} = ayda ~{monthTarget})</span>
         </div>
+        {monthNames.length > 0 && (
+          <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6 }}>
+            Bu ay: {monthNames.map((x) => x.c.name).join(", ")}
+          </div>
+        )}
 
         {past.length > 0 && (
           <>
